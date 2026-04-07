@@ -2,8 +2,8 @@ import os
 import random
 
 DATASET_DIR  = os.path.expanduser("~/projects/birdcam/dataset")
-TARGET       = 100   # target total images per bird (train + val)
-VAL_COUNT    = 20    # how many go to val
+TARGET       = 84   # target total images per bird (train + val)
+VAL_COUNT    = 17   # how many go to val
 TRAIN_COUNT  = TARGET - VAL_COUNT  # 80 train
 
 for bird in sorted(os.listdir(os.path.join(DATASET_DIR, "train"))):
