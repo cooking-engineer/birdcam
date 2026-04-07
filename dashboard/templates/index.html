@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>🐦 BirdCam Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      padding: 20px;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 2rem;
+      margin-bottom: 24px;
+      color: #e2b96f;
+    }
+
+    h2 {
+      font-size: 1.1rem;
+      margin-bottom: 12px;
+      color: #aaa;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    .card { background: #16213e; border-radius: 12px; padding: 20px; }
+    .card.full { grid-column: 1 / -1; }
+
+    /* ── Camera feed ── */
+    .camera-wrap {
+      position: relative;
+      width: 100%;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      aspect-ratio: 4/3;
+    }
+    .camera-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .camera-overlay {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      background: rgba(0,0,0,0.6);
+      color: #6fcfe2;
+      font-size: 0.8rem;
+      padding: 4px 10px;
+      border-radius: 20px;
+    }
+    .latest-detection {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(226,185,111,0.85);
+      color: #1a1a2e;
+      font-size: 0.9rem;
+      font-weight: bold;
+      padding: 5px 12px;
+      border-radius: 20px;
+      display: none;
+    }
+
+    /* ── Recent detections table ── */
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; padding: 8px; color: #888; font-size: 0.85rem; border-bottom: 1px solid #333; }
+    td { padding: 10px 8px; border-bottom: 1px solid #222; font-size: 0.95rem; }
+    tr:last-child td { border-bottom: none; }
+    .species   { font-weight: bold; color: #e2b96f; }
+    .confidence { color: #6fcfe2; }
+    .timestamp { color: #888; font-size: 0.85rem; }
+    .no-data   { color: #555; text-align: center; padding: 30px; }
+
+    /* ── Species bar chart ── */
+    .bar-row { margin-bottom: 12px; }
+    .bar-label { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.9rem; }
+    .bar-label span:last-child { color: #888; }
+    .bar-track { background: #0f3460; border-radius: 4px; height: 10px; }
+    .bar-fill  { background: #e2b96f; border-radius: 4px; height: 10px; transition: width 0.5s; }
+
+    /* ── Hourly chart ── */
+    .hour-chart {
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      height: 100px;
+      margin-top: 8px;
+    }
+    .hour-col  { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .hour-bar  { width: 100%; background: #6fcfe2; border-radius: 3px 3px 0 0; min-height: 2px; }
+    .hour-label { font-size: 0.6rem; color: #666; }
+
+    /* ── Refresh bar ── */
+    .refresh-bar { text-align: center; margin-bottom: 20px; }
+    button {
+      background: #e2b96f;
+      color: #1a1a2e;
+      border: none;
+      padding: 8px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: bold;
+      font-size: 0.95rem;
+    }
+    button:hover { background: #f0cc88; }
+    .last-updated { color: #555; font-size: 0.8rem; margin-top: 6px; }
+  </style>
+</head>
+<body>
+
+<h1>🐦 BirdCam Dashboard</h1>
+
+<div class="refresh-bar">
+  <button onclick="refreshAll()">↻ Refresh</button>
+  <div class="last-updated" id="last-updated">Auto-refreshes every 30 seconds</div>
+</div>
+
+<div class="grid">
+
+  <!-- Camera feed -->
+  <div class="card full">
+    <h2>Live Camera Feed</h2>
+    <div class="camera-wrap">
+      <img src="/video_feed" alt="Live camera feed">
+      <div class="camera-overlay" id="cam-status">● LIVE</div>
+      <div class="latest-detection" id="latest-tag"></div>
+    </div>
+  </div>
+
+  <!-- Recent detections -->
+  <div class="card full">
+    <h2>Recent Detections</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Species</th>
+          <th>Confidence</th>
+        </tr>
+      </thead>
+      <tbody id="recent-body">
+        {% if recent %}
+          {% for row in recent %}
+          <tr>
+            <td class="timestamp">{{ row.timestamp }}</td>
+            <td class="species">{{ row.species.replace('_', ' ').title() }}</td>
+            <td class="confidence">{{ "%.1f"|format(row.confidence * 100) }}%</td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr><td colspan="3" class="no-data">No detections yet — waiting for birds! 🌿</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Species summary -->
+  <div class="card">
+    <h2>Most Visited Species</h2>
+    <div id="species-chart">
+      {% if summary %}
+        {% set max_count = summary[0].count %}
+        {% for row in summary %}
+        <div class="bar-row">
+          <div class="bar-label">
+            <span>{{ row.species.replace('_', ' ').title() }}</span>
+            <span>{{ row.count }}</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" style="width:{{ (row.count / max_count * 100)|int }}%"></div>
+          </div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="no-data">No data yet</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Hourly activity -->
+  <div class="card">
+    <h2>Activity by Hour</h2>
+    <div class="hour-chart" id="hourly-chart">
+      <div class="no-data" style="width:100%">No data yet</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // ── Refresh functions ───────────────────────────────────────────────────────
+
+  function formatSpecies(s) {
+    return s.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+  }
+
+  function refreshRecent() {
+    fetch("/api/recent")
+      .then(r => r.json())
+      .then(data => {
+        const tbody = document.getElementById("recent-body");
+        if (!data.length) {
+          tbody.innerHTML = '<tr><td colspan="3" class="no-data">No detections yet — waiting for birds! 🌿</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.map(row => `
+          <tr>
+            <td class="timestamp">${row.timestamp}</td>
+            <td class="species">${formatSpecies(row.species)}</td>
+            <td class="confidence">${(row.confidence * 100).toFixed(1)}%</td>
+          </tr>`).join("");
+
+        // show latest detection tag over the camera feed
+        const tag = document.getElementById("latest-tag");
+        tag.textContent = `🐦 ${formatSpecies(data[0].species)} — ${(data[0].confidence*100).toFixed(1)}%`;
+        tag.style.display = "block";
+      });
+  }
+
+  function refreshSpecies() {
+    fetch("/api/summary")
+      .then(r => r.json())
+      .then(data => {
+        const el = document.getElementById("species-chart");
+        if (!data.length) { el.innerHTML = '<div class="no-data">No data yet</div>'; return; }
+        const max = data[0].count;
+        el.innerHTML = data.map(row => `
+          <div class="bar-row">
+            <div class="bar-label">
+              <span>${formatSpecies(row.species)}</span>
+              <span>${row.count}</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${Math.round(row.count/max*100)}%"></div>
+            </div>
+          </div>`).join("");
+      });
+  }
+
+  function refreshHourly() {
+    fetch("/api/hourly")
+      .then(r => r.json())
+      .then(data => {
+        const el = document.getElementById("hourly-chart");
+        if (!data.length) { el.innerHTML = '<div class="no-data" style="width:100%">No data yet</div>'; return; }
+        const counts = {};
+        data.forEach(d => counts[d.hour] = d.count);
+        const max = Math.max(...Object.values(counts));
+        el.innerHTML = Array.from({length: 24}, (_, i) => {
+          const h   = String(i).padStart(2, "0");
+          const cnt = counts[h] || 0;
+          const px  = max > 0 ? Math.round(cnt / max * 90) : 2;
+          return `<div class="hour-col">
+            <div class="hour-bar" style="height:${px}px" title="${cnt}"></div>
+            <div class="hour-label">${h}</div>
+          </div>`;
+        }).join("");
+      });
+  }
+
+  function refreshAll() {
+    refreshRecent();
+    refreshSpecies();
+    refreshHourly();
+    document.getElementById("last-updated").textContent =
+      "Last updated: " + new Date().toLocaleTimeString();
+  }
+
+  setInterval(refreshAll, 30000);
+  refreshHourly();
+  refreshRecent();
+</script>
+</body>
+</html>
